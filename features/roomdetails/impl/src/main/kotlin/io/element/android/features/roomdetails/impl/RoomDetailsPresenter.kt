@@ -54,6 +54,7 @@ import io.element.android.libraries.matrix.ui.room.getDirectRoomMember
 import io.element.android.libraries.matrix.ui.room.roomMemberIdentityStateChange
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
+import io.element.android.libraries.push.api.apps.AuthorizedApps
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
@@ -82,6 +83,7 @@ class RoomDetailsPresenter(
     private val sessionPreferencesStore: SessionPreferencesStore,
     private val notificationCleaner: NotificationCleaner,
     private val contactNicknames: ContactNicknames,
+    private val authorizedApps: AuthorizedApps,
 ) : Presenter<RoomDetailsState> {
     @AssistedFactory
     interface Factory {
@@ -129,6 +131,8 @@ class RoomDetailsPresenter(
             dmMember?.userId?.let { contactNicknames.nicknameFlow(it) } ?: flowOf(null)
         }.collectAsState(initial = null)
         val roomCallState = roomCallStatePresenter.present()
+        val installedApps = remember { authorizedApps.installed() }
+        val sharedWith by remember { authorizedApps.sharedWithFlow(room.sessionId, room.roomId) }.collectAsState(initial = emptySet())
         val joinedMemberCount by remember { derivedStateOf { roomInfo.joinedMembersCount } }
 
         val topicState = remember(permissions.editDetailsPermissions.canEditTopic, roomTopic, roomType) {
@@ -189,6 +193,7 @@ class RoomDetailsPresenter(
                 is RoomDetailsEvent.SetContactNickname -> dmMember?.userId?.let { userId ->
                     scope.launch { contactNicknames.setNickname(userId, event.nickname) }
                 }
+                is RoomDetailsEvent.SetSharedWithApp -> authorizedApps.setShared(room.sessionId, room.roomId, event.packageName, event.shared)
             }
         }
 
@@ -234,6 +239,7 @@ class RoomDetailsPresenter(
             roomHistoryVisibility = roomInfo.historyVisibility,
             hasNewContent = hasNewContent,
             contactNickname = contactNickname,
+            appsSharing = installedApps.map { AppSharing(it, it.packageName in sharedWith) },
             eventSink = ::handleEvent,
         )
     }

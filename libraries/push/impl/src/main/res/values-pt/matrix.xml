@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="matrix_permission_read_messages">ler as mensagens novas das conversas da MatriX que escolheres</string>
+    <string name="matrix_permission_read_messages_description">Permite à app receber o texto, quem escreveu e a conversa de cada mensagem nova de outra pessoa, só nas conversas que ligares para ela no detalhe da conversa.</string>
+</resources>

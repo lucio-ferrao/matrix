@@ -19,6 +19,7 @@ import io.element.android.libraries.matrix.api.room.RoomMember
 import io.element.android.libraries.matrix.api.room.RoomNotificationSettings
 import io.element.android.libraries.matrix.api.room.history.RoomHistoryVisibility
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.push.api.apps.AuthorizedApp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
@@ -55,6 +56,8 @@ data class RoomDetailsState(
     val hasNewContent: Boolean,
     // MatriX: the private name given to the other person of a room of two, if any
     val contactNickname: String? = null,
+    // MatriX: the apps authorized to read new messages, and whether this room's go to each
+    val appsSharing: List<AppSharing> = emptyList(),
     val eventSink: (RoomDetailsEvent) -> Unit
 ) {
     val roomBadges = buildList {
@@ -98,3 +101,9 @@ enum class RoomBadge {
     SHARED_HISTORY_SHARED,
     SHARED_HISTORY_WORLD_READABLE
 }
+
+/** MatriX: an app authorized to read new messages, and whether this room's go to it. */
+data class AppSharing(
+    val app: AuthorizedApp,
+    val shared: Boolean,
+)

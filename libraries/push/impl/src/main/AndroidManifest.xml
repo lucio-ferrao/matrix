@@ -6,6 +6,20 @@
   ~ Please see LICENSE files in the repository root for full details.
   -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- MatriX: new messages for the apps the user lets read them, from the rooms shared with each (AuthorizedApps) -->
+    <permission
+        android:name="org.ferrao.matrix.permission.READ_MESSAGES"
+        android:description="@string/matrix_permission_read_messages_description"
+        android:label="@string/matrix_permission_read_messages"
+        android:protectionLevel="dangerous" />
+    <queries>
+        <intent>
+            <action android:name="org.ferrao.matrix.action.MESSAGE" />
+        </intent>
+        <intent>
+            <action android:name="org.ferrao.matrix.action.SHARING" />
+        </intent>
+    </queries>
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />

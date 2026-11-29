@@ -20,4 +20,7 @@ sealed interface RoomDetailsEvent {
 
     /** MatriX: gives a private name to the other person of a room of two, or removes it when blank. */
     data class SetContactNickname(val nickname: String) : RoomDetailsEvent
+
+    /** MatriX: whether the room's new messages go to an app the user authorized to read them. */
+    data class SetSharedWithApp(val packageName: String, val shared: Boolean) : RoomDetailsEvent
 }

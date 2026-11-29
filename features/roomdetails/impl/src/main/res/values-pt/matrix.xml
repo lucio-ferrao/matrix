@@ -2,4 +2,5 @@
 <!-- MatriX: texts of the fork -->
 <resources>
     <string name="matrix_rename_contact">"Renomear contacto"</string>
+    <string name="matrix_room_details_messages_for_app">Mensagens para %1$s</string>
 </resources>

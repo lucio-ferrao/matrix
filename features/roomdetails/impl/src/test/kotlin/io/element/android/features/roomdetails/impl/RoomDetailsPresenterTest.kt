@@ -51,6 +51,7 @@ import io.element.android.libraries.preferences.api.store.SessionPreferencesStor
 import io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
+import io.element.android.libraries.push.test.apps.FakeAuthorizedApps
 import io.element.android.libraries.push.test.notifications.FakeNotificationCleaner
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.api.AnalyticsService
@@ -125,6 +126,7 @@ class RoomDetailsPresenterTest {
             notificationCleaner = notificationCleaner,
             sessionPreferencesStore = sessionPreferencesStore,
             contactNicknames = ContactNicknames(FakeMatrixClient(getAccountDataLambda = { Result.success(null) }), backgroundScope),
+            authorizedApps = FakeAuthorizedApps(),
         )
     }
 
