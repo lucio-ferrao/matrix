@@ -24,4 +24,8 @@ class FakeAuthorizedApps(
         val now = sharedWith(sessionId, roomId).let { if (shared) it + packageName else it - packageName }
         this.shared.value = this.shared.value + (key to now)
     }
+
+    override fun stopSharing(packageName: String) {
+        shared.value = shared.value.mapValues { it.value - packageName }
+    }
 }

@@ -50,6 +50,18 @@ class DefaultAuthorizedApps(
         tell(packageName, sessionId, roomId, shared)
     }
 
+    override fun stopSharing(packageName: String) {
+        prefs.edit {
+            for ((key, value) in prefs.all) {
+                val packages = (value as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: continue
+                if (packageName !in packages) continue
+                val left = packages - packageName
+                if (left.isEmpty()) remove(key) else putStringSet(key, left)
+            }
+        }
+        changes.update { it + 1 }
+    }
+
     /** The app's activity for it, started now that the user is here: an app in the background may not start much. */
     private fun tell(packageName: String, sessionId: SessionId, roomId: RoomId, shared: Boolean) {
         val rooms = prefs.all.values.count { (it as? Set<*>)?.contains(packageName) == true }

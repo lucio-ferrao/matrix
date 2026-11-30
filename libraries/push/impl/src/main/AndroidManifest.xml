@@ -37,6 +37,15 @@
             android:name=".notifications.NotificationBroadcastReceiver"
             android:enabled="true"
             android:exported="false" />
+        <!-- MatriX: an authorized app stopping all its rooms (AuthorizedApps.ACTION_STOP_SHARING) -->
+        <receiver
+            android:name=".push.StopSharingReceiver"
+            android:exported="true"
+            android:permission="org.ferrao.matrix.permission.READ_MESSAGES">
+            <intent-filter>
+                <action android:name="org.ferrao.matrix.action.STOP_SHARING" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name=".notifications.NotificationsFileProvider"

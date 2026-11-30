@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="matrix_permission_read_messages">read the new messages of the MatriX conversations you choose</string>
-    <string name="matrix_permission_read_messages_description">Lets the app receive the text, the sender and the conversation of each new message from someone else, only in the conversations you turn on for it in their details.</string>
+    <string name="matrix_permission_read_messages">read and react to the new messages of the MatriX conversations you choose</string>
+    <string name="matrix_permission_read_messages_description">Lets the app receive the text, the sender and the conversation of each new message from someone else, only in the conversations you turn on for it in their details, and react to those messages as you.</string>
 </resources>

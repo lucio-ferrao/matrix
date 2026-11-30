@@ -26,4 +26,7 @@ import io.element.android.libraries.core.meta.BuildMeta
     val dismissInvite = "${buildMeta.applicationId}.NotificationActions.DISMISS_INVITE_NOTIF_ACTION"
     val dismissEvent = "${buildMeta.applicationId}.NotificationActions.DISMISS_EVENT_NOTIF_ACTION"
     val diagnostic = "${buildMeta.applicationId}.NotificationActions.DIAGNOSTIC"
+
+    // MatriX: an authorized app reacting to a message it got (MessagesForAuthorizedApps)
+    val react = "${buildMeta.applicationId}.NotificationActions.REACT_ACTION"
 }

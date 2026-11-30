@@ -23,6 +23,12 @@ class NotificationBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (intent == null || context == null) return
         context.bindings<NotificationBroadcastReceiverBindings>().inject(this)
+        // MatriX: an authorized app's reaction may come with MatriX asleep: it stays awake until it's sent
+        if (notificationBroadcastReceiverHandler.isReaction(intent)) {
+            val pending = goAsync()
+            notificationBroadcastReceiverHandler.react(intent).invokeOnCompletion { pending.finish() }
+            return
+        }
         notificationBroadcastReceiverHandler.onReceive(intent)
     }
 

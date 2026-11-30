@@ -22,6 +22,7 @@ import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.timeline.ReceiptType
 import io.element.android.libraries.matrix.api.timeline.Timeline
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStoreFactory
+import io.element.android.libraries.push.api.apps.AuthorizedApps
 import io.element.android.libraries.push.api.notifications.NotificationCleaner
 import io.element.android.libraries.push.impl.R
 import io.element.android.libraries.push.impl.notifications.model.NotifiableMessageEvent
@@ -30,10 +31,14 @@ import io.element.android.services.appnavstate.api.ActiveRoomsHolder
 import io.element.android.services.toolbox.api.strings.StringProvider
 import io.element.android.services.toolbox.api.systemclock.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import timber.log.Timber
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 private val loggerTag = LoggerTag("NotificationBroadcastReceiverHandler", LoggerTag.NotificationLoggerTag)
 
@@ -90,6 +95,39 @@ class NotificationBroadcastReceiverHandler(
                 handleRejectRoom(sessionId, roomId)
             }
         }
+    }
+
+    // MatriX: an authorized app reacting to a message it got (MessagesForAuthorizedApps)
+    fun isReaction(intent: Intent) = intent.action == actionIds.react
+
+    /**
+     * MatriX: the reaction an authorized app asked for, on the message it got, within [REACT_TIMEOUT]. Sent as is, not
+     * toggled: the message needn't be in the room's timeline, and a reaction already there stays.
+     */
+    fun react(intent: Intent): Job = appCoroutineScope.launch {
+        val sessionId = intent.getStringExtra(NotificationBroadcastReceiver.KEY_SESSION_ID)?.let(::SessionId) ?: return@launch
+        val roomId = intent.getStringExtra(NotificationBroadcastReceiver.KEY_ROOM_ID)?.let(::RoomId) ?: return@launch
+        val eventId = intent.getStringExtra(NotificationBroadcastReceiver.KEY_EVENT_ID)?.let(::EventId) ?: return@launch
+        val reaction = intent.getStringExtra(AuthorizedApps.EXTRA_REACTION)?.takeIf { it.isNotBlank() } ?: return@launch
+        withTimeoutOrNull(REACT_TIMEOUT) {
+            val client = matrixClientProvider.getOrRestore(sessionId).getOrNull() ?: return@withTimeoutOrNull
+            val (room, needsDestroy) = activeRoomsHolder.getActiveRoomMatching(sessionId, roomId)?.let { it to false }
+                ?: client.getJoinedRoom(roomId)?.let { it to true }
+                ?: return@withTimeoutOrNull
+            val relation = JSONObject().put("rel_type", "m.annotation").put("event_id", eventId.value).put("key", reaction)
+            try {
+                room.sendRaw("m.reaction", JSONObject().put("m.relates_to", relation).toString())
+                    .onFailure { Timber.tag(loggerTag.value).e(it, "Fails to react to $eventId") }
+            } finally {
+                if (needsDestroy) {
+                    room.destroy()
+                }
+            }
+        } ?: Timber.tag(loggerTag.value).w("No reaction to $eventId within $REACT_TIMEOUT")
+    }
+
+    private companion object {
+        val REACT_TIMEOUT = 20.seconds
     }
 
     private fun handleJoinRoom(sessionId: SessionId, roomId: RoomId) = appCoroutineScope.launch {
