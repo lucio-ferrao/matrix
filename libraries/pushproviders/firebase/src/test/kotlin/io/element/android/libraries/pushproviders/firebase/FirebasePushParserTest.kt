@@ -12,6 +12,7 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.test.AN_EVENT_ID
 import io.element.android.libraries.matrix.test.A_ROOM_ID
 import io.element.android.libraries.pushproviders.api.PushData
+import io.element.android.libraries.pushproviders.api.PushUnreadCount
 import io.element.android.tests.testutils.assertThrowsInDebug
 import org.junit.Test
 
@@ -70,6 +71,24 @@ class FirebasePushParserTest {
     fun `test invalid eventId`() {
         val pushParser = FirebasePushParser()
         assertThrowsInDebug { pushParser.parse(FIREBASE_PUSH_DATA.mutate("event_id", "anEventId")) }
+    }
+
+    @Test
+    fun `a push with only the unread count gives it, with the time it was sent`() {
+        val pushParser = FirebasePushParser()
+        val unreadCountPush = mapOf("unread" to "0", "prio" to "normal", "cs" to "a-secret")
+        assertThat(pushParser.parseUnreadCount(unreadCountPush, sentAt = 42L))
+            .isEqualTo(PushUnreadCount(unread = 0, clientSecret = "a-secret", sentAt = 42L))
+        assertThat(pushParser.parseUnreadCount(unreadCountPush + ("event_id" to ""), sentAt = 42L)).isNotNull()
+        assertThat(pushParser.parse(unreadCountPush)).isNull()
+    }
+
+    @Test
+    fun `a push with an event, or without the unread count or the client secret, has no unread count only`() {
+        val pushParser = FirebasePushParser()
+        assertThat(pushParser.parseUnreadCount(FIREBASE_PUSH_DATA, sentAt = 42L)).isNull()
+        assertThat(pushParser.parseUnreadCount(mapOf("cs" to "a-secret"), sentAt = 42L)).isNull()
+        assertThat(pushParser.parseUnreadCount(mapOf("unread" to "1"), sentAt = 42L)).isNull()
     }
 
     companion object {

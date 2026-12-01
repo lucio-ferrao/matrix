@@ -55,6 +55,15 @@ class VectorFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         coroutineScope.launch {
+            // Only the number of unread messages, as when messages were read on another device
+            val unreadCount = pushParser.parseUnreadCount(message.data, message.sentTime)
+            if (unreadCount != null) {
+                pushHandler.handleUnreadCount(unreadCount = unreadCount, providerInfo = FirebaseConfig.NAME)
+                if (isHighPriority) {
+                    fetchPushForegroundServiceManager.stop()
+                }
+                return@launch
+            }
             val pushData = pushParser.parse(message.data)
             if (pushData == null) {
                 Timber.tag(loggerTag.value).w("Invalid data received from Firebase")

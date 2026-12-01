@@ -10,6 +10,7 @@ package io.element.android.libraries.pushproviders.firebase
 
 import dev.zacsweers.metro.Inject
 import io.element.android.libraries.pushproviders.api.PushData
+import io.element.android.libraries.pushproviders.api.PushUnreadCount
 
 @Inject
 class FirebasePushParser {
@@ -21,5 +22,13 @@ class FirebasePushParser {
             clientSecret = message["cs"],
         )
         return pushDataFirebase.toPushData()
+    }
+
+    /** A push without an event, only with the number of unread messages, sent at [sentAt]; null for any other push. */
+    fun parseUnreadCount(message: Map<String, String?>, sentAt: Long): PushUnreadCount? {
+        if (!message["event_id"].isNullOrEmpty()) return null
+        val unread = message["unread"]?.toIntOrNull() ?: return null
+        val clientSecret = message["cs"] ?: return null
+        return PushUnreadCount(unread = unread, clientSecret = clientSecret, sentAt = sentAt)
     }
 }

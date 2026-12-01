@@ -30,6 +30,7 @@ import io.element.android.libraries.push.impl.troubleshoot.DiagnosticPushHandler
 import io.element.android.libraries.push.impl.workmanager.FakeSyncPendingNotificationsRequestBuilder
 import io.element.android.libraries.push.impl.workmanager.SyncPendingNotificationsRequestBuilder
 import io.element.android.libraries.pushproviders.api.PushData
+import io.element.android.libraries.pushproviders.api.PushUnreadCount
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStore
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStoreFactory
@@ -106,6 +107,31 @@ class DefaultPushHandlerTest {
 
         incrementPushCounterResult.assertions()
             .isCalledOnce()
+    }
+
+    @Test
+    fun `a push with only the unread count goes to the read elsewhere cleaning, for its session`() = runTest {
+        val readElsewhere = lambdaRecorder<SessionId, Int, Long, Unit> { _, _, _ -> }
+        val defaultPushHandler = createDefaultPushHandler(
+            pushClientSecret = FakePushClientSecret(
+                getUserIdFromSecretResult = { A_USER_ID }
+            ),
+            readElsewhereCleaner = { sessionId, unread, sentAt -> readElsewhere(sessionId, unread, sentAt) },
+        )
+        defaultPushHandler.handleUnreadCount(PushUnreadCount(unread = 0, clientSecret = A_SECRET, sentAt = 42L), A_PUSHER_INFO)
+        readElsewhere.assertions()
+            .isCalledOnce()
+            .with(value(A_USER_ID), value(0), value(42L))
+    }
+
+    @Test
+    fun `a push with only the unread count of an unknown session is ignored`() = runTest {
+        val defaultPushHandler = createDefaultPushHandler(
+            pushClientSecret = FakePushClientSecret(
+                getUserIdFromSecretResult = { null }
+            ),
+        )
+        defaultPushHandler.handleUnreadCount(PushUnreadCount(unread = 0, clientSecret = A_SECRET, sentAt = 42L), A_PUSHER_INFO)
     }
 
     @Test
@@ -230,6 +256,7 @@ class DefaultPushHandlerTest {
             stop = {},
         ),
         dispatchers: CoroutineDispatchers = testCoroutineDispatchers(),
+        readElsewhereCleaner: ReadElsewhereCleaner = ReadElsewhereCleaner { _, _, _ -> lambdaError() },
     ): DefaultPushHandler {
         return DefaultPushHandler(
             incrementPushDataStore = object : IncrementPushDataStore {
@@ -251,6 +278,7 @@ class DefaultPushHandlerTest {
                 FakeSyncPendingNotificationsRequestBuilder()
             },
             dispatchers = dispatchers,
+            readElsewhereCleaner = readElsewhereCleaner,
         )
     }
 }

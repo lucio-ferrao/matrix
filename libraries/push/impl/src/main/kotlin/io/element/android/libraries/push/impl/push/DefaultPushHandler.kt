@@ -25,6 +25,7 @@ import io.element.android.libraries.push.impl.troubleshoot.DiagnosticPushHandler
 import io.element.android.libraries.push.impl.workmanager.SyncPendingNotificationsRequestBuilder
 import io.element.android.libraries.pushproviders.api.PushData
 import io.element.android.libraries.pushproviders.api.PushHandler
+import io.element.android.libraries.pushproviders.api.PushUnreadCount
 import io.element.android.libraries.pushstore.api.UserPushStoreFactory
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
 import io.element.android.libraries.workmanager.api.WorkManagerRequestType
@@ -57,6 +58,7 @@ class DefaultPushHandler(
     private val syncPendingNotificationsRequestFactory: SyncPendingNotificationsRequestBuilder.Factory,
     resultProcessor: NotificationResultProcessor,
     private val dispatchers: CoroutineDispatchers,
+    private val readElsewhereCleaner: ReadElsewhereCleaner,
 ) : PushHandler {
     init {
         resultProcessor.start()
@@ -97,6 +99,15 @@ class DefaultPushHandler(
     override suspend fun handleInvalid(providerInfo: String, data: String) = withContext(dispatchers.computation) {
         incrementPushDataStore.incrementPushCounter()
         pushHistoryService.onInvalidPushReceived(providerInfo, data)
+    }
+
+    override suspend fun handleUnreadCount(unreadCount: PushUnreadCount, providerInfo: String) = withContext(dispatchers.computation) {
+        val sessionId = pushClientSecret.getUserIdFromSecret(unreadCount.clientSecret)
+        if (sessionId == null) {
+            Timber.tag(loggerTag.value).w("Unable to get the session of a push with the unread count from $providerInfo")
+            return@withContext
+        }
+        readElsewhereCleaner(sessionId, unreadCount.unread, unreadCount.sentAt)
     }
 
     /**

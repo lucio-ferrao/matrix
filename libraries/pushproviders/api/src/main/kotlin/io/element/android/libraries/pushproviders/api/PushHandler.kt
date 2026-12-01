@@ -25,6 +25,17 @@ interface PushHandler {
     ): Boolean
 
     /**
+     * Handle a push with only the new number of unread messages, as when messages were read on another device.
+     *
+     * @param unreadCount the number of unread messages, and what identifies the session.
+     * @param providerInfo an identifier of the provider that sent the push, for logging and debugging purposes.
+     */
+    suspend fun handleUnreadCount(
+        unreadCount: PushUnreadCount,
+        providerInfo: String,
+    )
+
+    /**
      * Handle an invalid push received from the provider, which is recorded in the push history so it can be diagnosed.
      *
      * @param providerInfo an identifier of the provider that sent the push, for logging and debugging purposes.
