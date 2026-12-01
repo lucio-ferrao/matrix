@@ -84,6 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.messages.impl.crypto.sendfailure.resolve.ResolveVerifiedUserSendFailureView
@@ -155,8 +158,24 @@ fun TimelineView(
         state.eventSink(TimelineEvent.ClearFocusRequestState)
     }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    // Read only while it's on screen: a message coming to a conversation left open behind (the phone locked, another
+    // app in front) isn't read yet, and the read receipt would also take its notification away
     fun onScrollFinishAt(firstVisibleIndex: Int) {
-        state.eventSink(TimelineEvent.OnScrollFinished(firstVisibleIndex))
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            state.eventSink(TimelineEvent.OnScrollFinished(firstVisibleIndex))
+        }
+    }
+
+    // Back on screen: what it shows is read now (when it's opened, the scroll helper reports it)
+    val latestState by rememberUpdatedState(state)
+    var wasAway by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(lazyListState) {
+        if (wasAway && latestState.hasAnyEvent) {
+            latestState.eventSink(TimelineEvent.OnScrollFinished(lazyListState.firstVisibleItemIndex))
+        }
+        onPauseOrDispose { wasAway = true }
     }
 
     fun onFocusEventRender() {
