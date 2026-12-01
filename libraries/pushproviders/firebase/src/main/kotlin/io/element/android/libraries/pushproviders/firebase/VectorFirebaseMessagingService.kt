@@ -55,10 +55,10 @@ class VectorFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         coroutineScope.launch {
-            // Only the number of unread messages, as when messages were read on another device
-            val unreadCount = pushParser.parseUnreadCount(message.data, message.sentTime)
-            if (unreadCount != null) {
-                pushHandler.handleUnreadCount(unreadCount = unreadCount, providerInfo = FirebaseConfig.NAME)
+            // A room read on another client: not an event to notify
+            val roomRead = pushParser.parseRoomRead(message.data, message.sentTime)
+            if (roomRead != null) {
+                pushHandler.handleRoomRead(roomRead = roomRead, providerInfo = FirebaseConfig.NAME)
                 if (isHighPriority) {
                     fetchPushForegroundServiceManager.stop()
                 }

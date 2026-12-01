@@ -72,4 +72,14 @@ interface NotificationCleaner {
      * @param sessionId the session whose notifications should be dismissed.
      */
     fun clearReadRoomsNotifications(sessionId: SessionId)
+
+    /**
+     * Dismisses the message notifications of a room read on another client, up to [readUpTo]; messages until then which
+     * come afterwards aren't notified.
+     *
+     * @param sessionId the session the room belongs to.
+     * @param roomId the room read.
+     * @param readUpTo the time of the last message read, in milliseconds since the epoch.
+     */
+    fun clearRoomMessagesReadUpTo(sessionId: SessionId, roomId: RoomId, readUpTo: Long)
 }

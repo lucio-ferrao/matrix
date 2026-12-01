@@ -692,6 +692,34 @@ class DefaultNotificationDrawerManagerTest {
         )
     }
 
+    @Test
+    fun `a room read elsewhere loses the notifications of its messages until then, not of later ones`() = runTest {
+        val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
+        val sut = createDefaultNotificationDrawerManager(
+            notificationDisplayer = FakeNotificationDisplayer(cancelNotificationResult = cancelNotificationResult),
+            activeNotificationsProvider = FakeActiveNotificationsProvider(
+                getAllMessageNotificationsForRoomResult = { _, _ ->
+                    listOf(aRoomStatusBarNotification(A_ROOM_ID, 1, latest = 100L), aRoomStatusBarNotification(A_ROOM_ID, 2, latest = 101L))
+                },
+            ),
+        )
+        sut.clearRoomMessagesReadUpTo(A_SESSION_ID, A_ROOM_ID, readUpTo = 100L)
+        cancelNotificationResult.assertions().isCalledOnce().with(value(A_ROOM_ID.value), value(1))
+    }
+
+    @Test
+    fun `a message of a room read elsewhere until after it is not notified when its push comes later`() = runTest {
+        val showNotificationResult = lambdaRecorder<String?, Int, Notification, Boolean> { _, _, _ -> true }
+        val sut = createDefaultNotificationDrawerManager(
+            notificationDisplayer = FakeNotificationDisplayer(showNotificationResult = showNotificationResult),
+        )
+        sut.clearRoomMessagesReadUpTo(A_SESSION_ID, A_ROOM_ID, readUpTo = 100L)
+        sut.onNotifiableEventsReceived(listOf(aNotifiableMessageEvent(timestamp = 100L)))
+        showNotificationResult.assertions().isNeverCalled()
+        sut.onNotifiableEventsReceived(listOf(aNotifiableMessageEvent(timestamp = 101L)))
+        showNotificationResult.assertions().isCalledExactly(2)
+    }
+
     private fun testKeepsNotification(roomInfo: RoomInfo?) = runTest {
         val cancelNotificationResult = lambdaRecorder<String?, Int, Unit> { _, _ -> }
         val sut = createClearReadRoomsManager(
@@ -704,9 +732,10 @@ class DefaultNotificationDrawerManagerTest {
         cancelNotificationResult.assertions().isNeverCalled()
     }
 
-    private fun aRoomStatusBarNotification(roomId: RoomId, notificationId: Int): StatusBarNotification = mockk {
+    private fun aRoomStatusBarNotification(roomId: RoomId, notificationId: Int, latest: Long = 0L): StatusBarNotification = mockk {
         every { id } returns notificationId
         every { tag } returns roomId.value
+        every { notification } returns Notification().apply { `when` = latest }
     }
 
     private fun TestScope.createClearReadRoomsManager(

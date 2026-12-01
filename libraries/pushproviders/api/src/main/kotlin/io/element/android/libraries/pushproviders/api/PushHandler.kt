@@ -25,13 +25,13 @@ interface PushHandler {
     ): Boolean
 
     /**
-     * Handle a push with only the new number of unread messages, as when messages were read on another device.
+     * Handle a push saying a room was read on another client of the account.
      *
-     * @param unreadCount the number of unread messages, and what identifies the session.
+     * @param roomRead the room, up to when, and what identifies the session.
      * @param providerInfo an identifier of the provider that sent the push, for logging and debugging purposes.
      */
-    suspend fun handleUnreadCount(
-        unreadCount: PushUnreadCount,
+    suspend fun handleRoomRead(
+        roomRead: PushRoomRead,
         providerInfo: String,
     )
 

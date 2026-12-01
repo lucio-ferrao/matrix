@@ -9,8 +9,9 @@
 package io.element.android.libraries.pushproviders.firebase
 
 import dev.zacsweers.metro.Inject
+import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.pushproviders.api.PushData
-import io.element.android.libraries.pushproviders.api.PushUnreadCount
+import io.element.android.libraries.pushproviders.api.PushRoomRead
 
 @Inject
 class FirebasePushParser {
@@ -24,11 +25,15 @@ class FirebasePushParser {
         return pushDataFirebase.toPushData()
     }
 
-    /** A push without an event, only with the number of unread messages, sent at [sentAt]; null for any other push. */
-    fun parseUnreadCount(message: Map<String, String?>, sentAt: Long): PushUnreadCount? {
-        if (!message["event_id"].isNullOrEmpty()) return null
-        val unread = message["unread"]?.toIntOrNull() ?: return null
+    /**
+     * A push saying a room was read on another client, by its type; null for any other push. The time read up to is in
+     * its content, which the gateway flattens into "content_read_up_to"; without it, when the push was sent, [sentAt].
+     */
+    fun parseRoomRead(message: Map<String, String?>, sentAt: Long): PushRoomRead? {
+        if (message["type"] != PushRoomRead.TYPE) return null
+        val roomId = message["room_id"]?.let(::RoomId) ?: return null
         val clientSecret = message["cs"] ?: return null
-        return PushUnreadCount(unread = unread, clientSecret = clientSecret, sentAt = sentAt)
+        val readUpTo = message["content_read_up_to"]?.toLongOrNull() ?: sentAt
+        return PushRoomRead(roomId = roomId, clientSecret = clientSecret, readUpTo = readUpTo)
     }
 }

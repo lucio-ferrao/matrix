@@ -45,11 +45,10 @@ class OpportunisticSyncTracker(
     /**
      * Runs [sync] for [sessionId], unless a sync is already running for this session or the last one completed too recently.
      * @param sessionId the session to sync.
-     * @param minInterval the time that must have passed since the last completed sync.
      * @param sync returns true if the sync completed. If it didn't (error, timeout, ended early), the next push can sync again right away.
      */
-    suspend fun syncIfAllowed(sessionId: SessionId, minInterval: Duration = MIN_INTERVAL_BETWEEN_SYNC, sync: suspend () -> Boolean) {
-        if (!tryStart(sessionId, minInterval)) {
+    suspend fun syncIfAllowed(sessionId: SessionId, sync: suspend () -> Boolean) {
+        if (!tryStart(sessionId)) {
             Timber.d("Skipping opportunistic sync for $sessionId: one is already running or the last one was too recent")
             return
         }
@@ -64,12 +63,12 @@ class OpportunisticSyncTracker(
         }
     }
 
-    private fun tryStart(sessionId: SessionId, minInterval: Duration): Boolean = synchronized(lock) {
+    private fun tryStart(sessionId: SessionId): Boolean = synchronized(lock) {
         if (sessionId in ongoingSyncs) return false
         val lastCompletedSync = lastCompletedSyncs[sessionId]
 
         // A negative elapsed time means the wall clock went backwards: don't block the syncs until it catches up.
-        val invalidBetweenSyncsInterval = Duration.ZERO..<minInterval
+        val invalidBetweenSyncsInterval = Duration.ZERO..<MIN_INTERVAL_BETWEEN_SYNC
         if (lastCompletedSync != null && elapsedTimeSinceLastSync(lastCompletedSync) in invalidBetweenSyncsInterval) return false
 
         ongoingSyncs += sessionId

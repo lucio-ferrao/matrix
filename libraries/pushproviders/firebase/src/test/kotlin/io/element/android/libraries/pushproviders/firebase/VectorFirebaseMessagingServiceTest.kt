@@ -19,7 +19,7 @@ import io.element.android.libraries.push.test.push.FakeFetchPushForegroundServic
 import io.element.android.libraries.push.test.test.FakePushHandler
 import io.element.android.libraries.pushproviders.api.PushData
 import io.element.android.libraries.pushproviders.api.PushHandler
-import io.element.android.libraries.pushproviders.api.PushUnreadCount
+import io.element.android.libraries.pushproviders.api.PushRoomRead
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.lambda.value
 import io.element.android.tests.testutils.robolectric.RobolectricTest
@@ -78,17 +78,19 @@ class VectorFirebaseMessagingServiceTest : RobolectricTest() {
     }
 
     @Test
-    fun `a push with only the unread count goes to the unread count handling`() = runTest {
-        val lambda = lambdaRecorder<PushUnreadCount, String, Unit> { _, _ -> }
+    fun `a room read push goes to the room read handling, not to the events`() = runTest {
+        val lambda = lambdaRecorder<PushRoomRead, String, Unit> { _, _ -> }
         val vectorFirebaseMessagingService = createVectorFirebaseMessagingService(
-            pushHandler = FakePushHandler(handleUnreadCountResult = lambda)
+            pushHandler = FakePushHandler(handleRoomReadResult = lambda)
         )
         vectorFirebaseMessagingService.onMessageReceived(
             message = RemoteMessage(
                 Bundle().apply {
-                    putString("unread", "0")
+                    putString("event_id", AN_EVENT_ID.value)
+                    putString("room_id", A_ROOM_ID.value)
+                    putString("type", PushRoomRead.TYPE)
+                    putString("content_read_up_to", "1700000000123")
                     putString("cs", A_SECRET)
-                    putLong("google.sent_time", 42L)
                 },
             )
         )
@@ -96,7 +98,7 @@ class VectorFirebaseMessagingServiceTest : RobolectricTest() {
         lambda.assertions()
             .isCalledOnce()
             .with(
-                value(PushUnreadCount(unread = 0, clientSecret = A_SECRET, sentAt = 42L)),
+                value(PushRoomRead(roomId = A_ROOM_ID, clientSecret = A_SECRET, readUpTo = 1_700_000_000_123L)),
                 value(FirebaseConfig.NAME)
             )
     }

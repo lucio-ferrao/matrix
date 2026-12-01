@@ -8,7 +8,6 @@
 
 package io.element.android.libraries.push.impl.notifications
 
-import android.service.notification.StatusBarNotification
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
@@ -39,6 +38,7 @@ import io.element.android.services.appnavstate.api.currentRoomId
 import io.element.android.services.appnavstate.api.currentSessionId
 import io.element.android.services.appnavstate.api.currentThreadId
 import kotlinx.coroutines.CoroutineScope
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -63,6 +63,9 @@ class DefaultNotificationDrawerManager(
 ) : NotificationCleaner {
     // TODO EAx add a setting per user for this
     private val useCompleteNotificationFormat = true
+
+    // How far each room was read on another client, as its pushes said: a message until then, whose push came later, is not notified
+    private val readUpTo = ConcurrentHashMap<Pair<SessionId, RoomId>, Long>()
 
     private val sessionListener = object : SessionListener {
         override suspend fun onSessionDeleted(userId: String, wasLastSession: Boolean) {
@@ -113,7 +116,7 @@ class DefaultNotificationDrawerManager(
     }
 
     suspend fun onNotifiableEventsReceived(notifiableEvents: List<NotifiableEvent>) {
-        val eventsToNotify = notifiableEvents.filter { !appNavigationStateService.appNavigationState.value.shouldIgnoreEvent(it) }
+        val eventsToNotify = notifiableEvents.filter { !appNavigationStateService.appNavigationState.value.shouldIgnoreEvent(it) && !it.wasReadElsewhere() }
         renderEvents(eventsToNotify)
     }
 
@@ -189,11 +192,6 @@ class DefaultNotificationDrawerManager(
     }
 
     override fun clearReadRoomsNotifications(sessionId: SessionId) {
-        coroutineScope.launch { clearReadRooms(sessionId) }
-    }
-
-    /** As [clearReadRoomsNotifications], done when it returns. */
-    suspend fun clearReadRooms(sessionId: SessionId) {
         val notifications = activeNotificationsProvider.getNotificationsForSession(sessionId)
         val notificationsGroupedByRoomId = notifications.mapNotNull {
             it.tag?.let(NotificationCreator::getMessageNotificationRoomId)?.let { roomId -> roomId to it }
@@ -201,40 +199,36 @@ class DefaultNotificationDrawerManager(
 
         if (notificationsGroupedByRoomId.isEmpty()) return
 
-        val client = matrixClientProvider.getOrRestore(sessionId).getOrElse { return }
+        coroutineScope.launch {
+            val client = matrixClientProvider.getOrRestore(sessionId).getOrElse { return@launch }
 
-        notificationsGroupedByRoomId.forEach { (roomId, notification) ->
-            val roomInfo = client.getRoomInfo(roomId).getOrNull() ?: return@forEach
+            notificationsGroupedByRoomId.forEach { (roomId, notification) ->
+                val roomInfo = client.getRoomInfo(roomId).getOrNull() ?: return@forEach
 
-            if (roomInfo.numUnreadNotifications > 0L || roomInfo.numUnreadMessages > 0 || roomInfo.numUnreadMentions > 0) {
-                return@forEach
+                if (roomInfo.numUnreadNotifications > 0L || roomInfo.numUnreadMessages > 0 || roomInfo.numUnreadMentions > 0) {
+                    return@forEach
+                }
+
+                notificationDisplayer.cancelNotification(notification.tag, notification.id)
             }
 
-            notificationDisplayer.cancelNotification(notification.tag, notification.id)
+            clearSummaryNotificationIfNeeded(sessionId)
         }
-
-        clearSummaryNotificationIfNeeded(sessionId)
     }
 
-    /** The rooms with a message notification for [sessionId]. */
-    fun notifiedRoomIds(sessionId: SessionId): List<RoomId> = messageNotifications(sessionId)
-        .mapNotNull { it.tag?.let(NotificationCreator::getMessageNotificationRoomId) }
-        .distinct()
-
-    /**
-     * Nothing was unread any more at [time], in milliseconds since the epoch: the message notifications posted before go. Those
-     * posted since are for newer messages.
-     */
-    fun clearMessagesPostedBefore(sessionId: SessionId, time: Long) {
-        messageNotifications(sessionId)
-            .filter { it.postTime <= time }
+    override fun clearRoomMessagesReadUpTo(sessionId: SessionId, roomId: RoomId, readUpTo: Long) {
+        this.readUpTo.merge(sessionId to roomId, readUpTo, ::maxOf)
+        // A notification's time is its latest message's: later, some of its messages are still unread
+        activeNotificationsProvider.getAllMessageNotificationsForRoom(sessionId, roomId)
+            .filter { it.notification.`when` <= readUpTo }
             .forEach { notificationDisplayer.cancelNotification(it.tag, it.id) }
         clearSummaryNotificationIfNeeded(sessionId)
     }
 
-    private fun messageNotifications(sessionId: SessionId): List<StatusBarNotification> {
-        val id = NotificationIdProvider.getRoomMessagesNotificationId(sessionId)
-        return activeNotificationsProvider.getNotificationsForSession(sessionId).filter { it.id == id }
+    private fun NotifiableEvent.wasReadElsewhere(): Boolean {
+        if (this !is NotifiableMessageEvent) return false
+        val readUpTo = readUpTo[sessionId to roomId] ?: return false
+        return timestamp <= readUpTo
     }
 
     private fun clearSummaryNotificationIfNeeded(sessionId: SessionId) {

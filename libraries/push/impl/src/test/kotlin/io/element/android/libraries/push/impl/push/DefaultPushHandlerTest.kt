@@ -29,8 +29,10 @@ import io.element.android.libraries.push.impl.test.DefaultTestPush
 import io.element.android.libraries.push.impl.troubleshoot.DiagnosticPushHandler
 import io.element.android.libraries.push.impl.workmanager.FakeSyncPendingNotificationsRequestBuilder
 import io.element.android.libraries.push.impl.workmanager.SyncPendingNotificationsRequestBuilder
+import io.element.android.libraries.push.api.notifications.NotificationCleaner
+import io.element.android.libraries.push.test.notifications.FakeNotificationCleaner
 import io.element.android.libraries.pushproviders.api.PushData
-import io.element.android.libraries.pushproviders.api.PushUnreadCount
+import io.element.android.libraries.pushproviders.api.PushRoomRead
 import io.element.android.libraries.pushstore.api.clientsecret.PushClientSecret
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStore
 import io.element.android.libraries.pushstore.test.userpushstore.FakeUserPushStoreFactory
@@ -110,28 +112,28 @@ class DefaultPushHandlerTest {
     }
 
     @Test
-    fun `a push with only the unread count goes to the read elsewhere cleaning, for its session`() = runTest {
-        val readElsewhere = lambdaRecorder<SessionId, Int, Long, Unit> { _, _, _ -> }
+    fun `a room read push clears the room's notifications, for its session`() = runTest {
+        val clearRoomMessagesReadUpTo = lambdaRecorder<SessionId, RoomId, Long, Unit> { _, _, _ -> }
         val defaultPushHandler = createDefaultPushHandler(
             pushClientSecret = FakePushClientSecret(
                 getUserIdFromSecretResult = { A_USER_ID }
             ),
-            readElsewhereCleaner = { sessionId, unread, sentAt -> readElsewhere(sessionId, unread, sentAt) },
+            notificationCleaner = FakeNotificationCleaner(clearRoomMessagesReadUpToLambda = clearRoomMessagesReadUpTo),
         )
-        defaultPushHandler.handleUnreadCount(PushUnreadCount(unread = 0, clientSecret = A_SECRET, sentAt = 42L), A_PUSHER_INFO)
-        readElsewhere.assertions()
+        defaultPushHandler.handleRoomRead(PushRoomRead(roomId = A_ROOM_ID, clientSecret = A_SECRET, readUpTo = 42L), A_PUSHER_INFO)
+        clearRoomMessagesReadUpTo.assertions()
             .isCalledOnce()
-            .with(value(A_USER_ID), value(0), value(42L))
+            .with(value(A_USER_ID), value(A_ROOM_ID), value(42L))
     }
 
     @Test
-    fun `a push with only the unread count of an unknown session is ignored`() = runTest {
+    fun `a room read push of an unknown session is ignored`() = runTest {
         val defaultPushHandler = createDefaultPushHandler(
             pushClientSecret = FakePushClientSecret(
                 getUserIdFromSecretResult = { null }
             ),
         )
-        defaultPushHandler.handleUnreadCount(PushUnreadCount(unread = 0, clientSecret = A_SECRET, sentAt = 42L), A_PUSHER_INFO)
+        defaultPushHandler.handleRoomRead(PushRoomRead(roomId = A_ROOM_ID, clientSecret = A_SECRET, readUpTo = 42L), A_PUSHER_INFO)
     }
 
     @Test
@@ -256,7 +258,7 @@ class DefaultPushHandlerTest {
             stop = {},
         ),
         dispatchers: CoroutineDispatchers = testCoroutineDispatchers(),
-        readElsewhereCleaner: ReadElsewhereCleaner = ReadElsewhereCleaner { _, _, _ -> lambdaError() },
+        notificationCleaner: NotificationCleaner = FakeNotificationCleaner(),
     ): DefaultPushHandler {
         return DefaultPushHandler(
             incrementPushDataStore = object : IncrementPushDataStore {
@@ -278,7 +280,7 @@ class DefaultPushHandlerTest {
                 FakeSyncPendingNotificationsRequestBuilder()
             },
             dispatchers = dispatchers,
-            readElsewhereCleaner = readElsewhereCleaner,
+            notificationCleaner = notificationCleaner,
         )
     }
 }
