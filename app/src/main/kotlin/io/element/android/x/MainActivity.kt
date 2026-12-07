@@ -47,8 +47,9 @@ import timber.log.Timber
 
 private val loggerTag = LoggerTag("MainActivity")
 
-class MainActivity : NodeActivity() {
-    private lateinit var mainNode: MainNode
+open class MainActivity : NodeActivity() {
+    // MatriX: the root node, once it is ready, takes the intents that reach the window
+    private var handleIntent: ((Intent) -> Unit)? = null
     private lateinit var appBindings: AppBindings
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +95,7 @@ class MainActivity : NodeActivity() {
                         .background(ElementTheme.colors.bgCanvasDefault),
                 ) {
                     if (migrationState.migrationAction.isSuccess()) {
-                        MainNodeHost()
+                        RootNodeHost()
                     } else {
                         appBindings.migrationEntryPoint().Render(
                             state = migrationState,
@@ -106,8 +107,9 @@ class MainActivity : NodeActivity() {
         }
     }
 
+    /** MatriX: the node tree of the window: the room list and all the rest here, one conversation in [ConversationActivity]. */
     @Composable
-    private fun MainNodeHost() {
+    protected open fun RootNodeHost() {
         // TODO this is a temporary helper to capture the nav state in a more readable format for crash reports
         // Revert to `NodeHost` once this is fixed
         DebugNavStateNodeHost(integrationPoint = appyxV1IntegrationPoint) {
@@ -117,14 +119,19 @@ class MainActivity : NodeActivity() {
                     object : NodeReadyObserver<MainNode> {
                         override fun init(node: MainNode) {
                             Timber.tag(loggerTag.value).d("onMainNodeInit")
-                            mainNode = node
-                            mainNode.handleIntent(intent)
+                            onRootNodeReady(node::handleIntent)
+                            node.handleIntent(intent)
                         }
                     },
                 ),
                 context = applicationContext
             )
         }
+    }
+
+    /** The intents that reach the window from now on go to the root node. */
+    protected fun onRootNodeReady(handleIntent: (Intent) -> Unit) {
+        this.handleIntent = handleIntent
     }
 
     private fun setupLockManagement(
@@ -153,11 +160,12 @@ class MainActivity : NodeActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Timber.tag(loggerTag.value).d("onNewIntent")
-        // If the mainNode is not init yet, keep the intent for later.
+        // If the root node is not init yet, keep the intent for later.
         // It can happen when the activity is killed by the system. The methods are called in this order :
         // onCreate(savedInstanceState=true) -> onNewIntent -> onResume -> onMainNodeInit
-        if (::mainNode.isInitialized) {
-            mainNode.handleIntent(intent)
+        val handleIntent = handleIntent
+        if (handleIntent != null) {
+            handleIntent(intent)
         } else {
             setIntent(intent)
         }

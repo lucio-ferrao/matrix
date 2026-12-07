@@ -35,10 +35,15 @@ class DefaultIntentProvider(
         eventId: EventId?,
         extras: Bundle?,
     ): Intent {
-        return Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = deepLinkCreator.create(sessionId, roomId, threadId, eventId).toUri()
-            extras?.let(::putExtras)
+        // MatriX: a room opens in its own window
+        val intent = if (roomId != null) {
+            ConversationIntents.conversation(context, sessionId, roomId, threadId, eventId)
+        } else {
+            Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = deepLinkCreator.create(sessionId, null, null, null).toUri()
+            }
         }
+        return intent.apply { extras?.let(::putExtras) }
     }
 }

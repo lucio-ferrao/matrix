@@ -8,6 +8,7 @@
 
 package io.element.android.appnav
 
+import android.net.Uri
 import android.os.Parcelable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -20,34 +21,24 @@ import androidx.lifecycle.lifecycleScope
 import com.bumble.appyx.core.composable.PermanentChild
 import com.bumble.appyx.core.lifecycle.subscribe
 import com.bumble.appyx.core.modality.BuildContext
-import com.bumble.appyx.core.navigation.NavElements
-import com.bumble.appyx.core.navigation.NavKey
 import com.bumble.appyx.core.navigation.model.permanent.PermanentNavModel
 import com.bumble.appyx.core.node.Node
 import com.bumble.appyx.core.plugin.Plugin
 import com.bumble.appyx.navmodel.backstack.BackStack
-import com.bumble.appyx.navmodel.backstack.BackStack.State.ACTIVE
-import com.bumble.appyx.navmodel.backstack.BackStack.State.CREATED
-import com.bumble.appyx.navmodel.backstack.BackStack.State.STASHED
-import com.bumble.appyx.navmodel.backstack.BackStackElement
-import com.bumble.appyx.navmodel.backstack.BackStackElements
-import com.bumble.appyx.navmodel.backstack.operation.BackStackOperation
-import com.bumble.appyx.navmodel.backstack.operation.Push
 import com.bumble.appyx.navmodel.backstack.operation.pop
 import com.bumble.appyx.navmodel.backstack.operation.push
-import com.bumble.appyx.navmodel.backstack.operation.replace
 import com.bumble.appyx.navmodel.backstack.operation.singleTop
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedInject
 import im.vector.app.features.analytics.plan.JoinedRoom as JoinedRoomAnalyticsEvent
 import io.element.android.annotations.ContributesNode
+import io.element.android.appnav.conversation.ConversationTarget
+import io.element.android.appnav.conversation.ConversationWindows
 import io.element.android.appnav.loggedin.LoggedInNode
 import io.element.android.appnav.loggedin.MediaPreviewConfigMigration
 import io.element.android.appnav.loggedin.SendQueues
 import io.element.android.appnav.loggedin.TypingRooms
-import io.element.android.appnav.room.RoomFlowNode
 import io.element.android.appnav.room.RoomNavigationTarget
-import io.element.android.appnav.room.joined.JoinedRoomLoadedFlowNode
 import io.element.android.compound.colors.SemanticColorsLightDark
 import io.element.android.features.callnative.api.NativeCallHost
 import io.element.android.features.createroom.api.CreateRoomEntryPoint
@@ -76,7 +67,6 @@ import io.element.android.libraries.architecture.BackstackView
 import io.element.android.libraries.architecture.BaseFlowNode
 import io.element.android.libraries.architecture.callback
 import io.element.android.libraries.architecture.createNode
-import io.element.android.libraries.architecture.waitForChildAttached
 import io.element.android.libraries.architecture.waitForNavTargetAttached
 import io.element.android.libraries.core.meta.BuildMeta
 import io.element.android.libraries.designsystem.theme.ElementThemeApp
@@ -89,9 +79,9 @@ import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.RoomIdOrAlias
 import io.element.android.libraries.matrix.api.core.SessionId
+import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
-import io.element.android.libraries.matrix.api.permalink.PermalinkData
 import io.element.android.libraries.matrix.api.room.JoinedRoom
 import io.element.android.libraries.matrix.api.sync.SyncService
 import io.element.android.libraries.matrix.api.verification.VerificationRequest
@@ -111,15 +101,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.parcelize.Parcelize
-import timber.log.Timber
-import java.util.Optional
-import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-
-// The maximum number of room nodes that should be kept in the backstack at the same time.
-// Having 5 rooms in the backstack seems reasonable and shouldn't grow the saved state size too much.
-private const val MAX_ROOM_NODE_COUNT = 5
 
 @ContributesNode(SessionScope::class)
 @AssistedInject
@@ -160,6 +143,7 @@ class LoggedInFlowNode(
     private val locationService: LocationService,
     loggedInEventProcessorFactory: LoggedInEventProcessor.Factory,
     private val typingRooms: TypingRooms,
+    private val conversationWindows: ConversationWindows,
 ) : BaseFlowNode<LoggedInFlowNode.NavTarget>(
     backstack = BackStack(
         initialElement = NavTarget.Placeholder,
@@ -207,7 +191,6 @@ class LoggedInFlowNode(
         lifecycle.subscribe(
             onCreate = {
                 analyticsRoomListStateWatcher.start()
-                appNavigationStateService.onNavigateToSession(id, matrixClient.sessionId)
                 loggedInFlowProcessor.observeEvents(sessionCoroutineScope)
                 mediaPreviewConfigMigration()
                 sessionCoroutineScope.launch {
@@ -236,8 +219,14 @@ class LoggedInFlowNode(
                     typingRooms.start()
                 }
             },
-            onDestroy = {
+            // MatriX: the session is on screen while this window is; each conversation has a window of its own
+            onStart = {
+                appNavigationStateService.onNavigateToSession(id, matrixClient.sessionId)
+            },
+            onStop = {
                 appNavigationStateService.onLeavingSession(id)
+            },
+            onDestroy = {
                 loggedInFlowProcessor.stopObserving()
                 analyticsRoomListStateWatcher.stop()
             }
@@ -258,16 +247,6 @@ class LoggedInFlowNode(
 
         @Parcelize
         data object Home : NavTarget
-
-        @Parcelize
-        data class Room(
-            val roomIdOrAlias: RoomIdOrAlias,
-            val serverNames: List<String> = emptyList(),
-            val trigger: JoinedRoomAnalyticsEvent.Trigger? = null,
-            val roomDescription: RoomDescription? = null,
-            val initialElement: RoomNavigationTarget = RoomNavigationTarget.Root(),
-            val targetId: UUID = UUID.randomUUID(),
-        ) : NavTarget
 
         @Parcelize
         data class UserProfile(
@@ -322,12 +301,10 @@ class LoggedInFlowNode(
             NavTarget.Home -> {
                 val callback = object : HomeEntryPoint.Callback {
                     override fun navigateToRoom(roomId: RoomId, eventId: EventId?, joinedRoom: JoinedRoom?) {
+                        // MatriX: the window of the conversation loads the room itself
+                        joinedRoom?.destroy()
                         lifecycleScope.launch {
-                            attachRoom(
-                                roomIdOrAlias = roomId.toRoomIdOrAlias(),
-                                initialElement = RoomNavigationTarget.Root(joinedRoom = joinedRoom, eventId = eventId),
-                                clearBackstack = false,
-                            )
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), initialElement = RoomNavigationTarget.Root(eventId = eventId))
                         }
                     }
 
@@ -353,11 +330,7 @@ class LoggedInFlowNode(
 
                     override fun navigateToRoomSettings(roomId: RoomId) {
                         lifecycleScope.launch {
-                            attachRoom(
-                                roomIdOrAlias = roomId.toRoomIdOrAlias(),
-                                initialElement = RoomNavigationTarget.Details,
-                                clearBackstack = false
-                            )
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), initialElement = RoomNavigationTarget.Details)
                         }
                     }
 
@@ -379,75 +352,11 @@ class LoggedInFlowNode(
                     callback = callback,
                 )
             }
-            is NavTarget.Room -> {
-                val joinedRoomCallback = object : JoinedRoomLoadedFlowNode.Callback {
-                    override fun onDone() {
-                        backstack.pop()
-                    }
-
-                    override fun navigateToRoom(roomId: RoomId, serverNames: List<String>, clearBackStack: Boolean) {
-                        lifecycleScope.launch {
-                            attachRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), serverNames = serverNames, clearBackstack = clearBackStack)
-                        }
-                    }
-
-                    override fun handlePermalinkClick(data: PermalinkData, pushToBackstack: Boolean) {
-                        when (data) {
-                            is PermalinkData.UserLink -> {
-                                // Should not happen (handled by MessagesNode)
-                                Timber.e("User link clicked: ${data.userId}.")
-                            }
-                            is PermalinkData.RoomLink -> {
-                                if (pushToBackstack) {
-                                    lifecycleScope.launch {
-                                        attachRoom(
-                                            roomIdOrAlias = data.roomIdOrAlias,
-                                            serverNames = data.viaParameters,
-                                            trigger = JoinedRoomAnalyticsEvent.Trigger.Timeline,
-                                            initialElement = RoomNavigationTarget.Root(data.eventId),
-                                            clearBackstack = false
-                                        )
-                                    }
-                                } else {
-                                    backstack.replace(
-                                        NavTarget.Room(
-                                            roomIdOrAlias = data.roomIdOrAlias,
-                                            serverNames = data.viaParameters,
-                                            trigger = JoinedRoomAnalyticsEvent.Trigger.Timeline,
-                                            initialElement = RoomNavigationTarget.Root(data.eventId),
-                                        )
-                                    )
-                                }
-                            }
-                            is PermalinkData.FallbackLink,
-                            is PermalinkData.RoomEmailInviteLink -> {
-                                // Should not happen (handled by MessagesNode)
-                            }
-                        }
-                    }
-
-                    override fun navigateToGlobalNotificationSettings() {
-                        backstack.push(NavTarget.Settings(PreferencesEntryPoint.InitialTarget.NotificationSettings))
-                    }
-
-                    override fun navigateToDeveloperSettings() {
-                        backstack.push(NavTarget.Settings(PreferencesEntryPoint.InitialTarget.DeveloperSettings))
-                    }
-                }
-                val inputs = RoomFlowNode.Inputs(
-                    roomIdOrAlias = navTarget.roomIdOrAlias,
-                    roomDescription = Optional.ofNullable(navTarget.roomDescription),
-                    serverNames = navTarget.serverNames,
-                    trigger = Optional.ofNullable(navTarget.trigger),
-                    initialElement = navTarget.initialElement
-                )
-                createNode<RoomFlowNode>(buildContext, plugins = listOf(inputs, joinedRoomCallback))
-            }
             is NavTarget.UserProfile -> {
                 val callback = object : UserProfileEntryPoint.Callback {
                     override fun navigateToRoom(roomId: RoomId) {
                         lifecycleScope.launch {
-                            attachRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), clearBackstack = false)
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias())
                         }
                     }
                 }
@@ -482,20 +391,13 @@ class LoggedInFlowNode(
 
                     override fun navigateToRoomNotificationSettings(roomId: RoomId) {
                         lifecycleScope.launch {
-                            attachRoom(
-                                roomIdOrAlias = roomId.toRoomIdOrAlias(),
-                                initialElement = RoomNavigationTarget.NotificationSettings,
-                            )
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), initialElement = RoomNavigationTarget.NotificationSettings)
                         }
                     }
 
                     override fun navigateToEvent(roomId: RoomId, eventId: EventId) {
                         lifecycleScope.launch {
-                            attachRoom(
-                                roomIdOrAlias = roomId.toRoomIdOrAlias(),
-                                initialElement = RoomNavigationTarget.Root(eventId),
-                                clearBackstack = false
-                            )
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias(), initialElement = RoomNavigationTarget.Root(eventId))
                         }
                     }
                 }
@@ -510,7 +412,10 @@ class LoggedInFlowNode(
             NavTarget.CreateRoom -> {
                 val callback = object : StartChatEntryPoint.Callback {
                     override fun onRoomCreated(roomIdOrAlias: RoomIdOrAlias, serverNames: List<String>) {
-                        backstack.replace(NavTarget.Room(roomIdOrAlias = roomIdOrAlias, serverNames = serverNames))
+                        backstack.pop()
+                        lifecycleScope.launch {
+                            openRoom(roomIdOrAlias = roomIdOrAlias, serverNames = serverNames)
+                        }
                     }
 
                     override fun navigateToRoomDirectory() {
@@ -528,11 +433,7 @@ class LoggedInFlowNode(
                 val callback = object : CreateRoomEntryPoint.Callback {
                     override fun onRoomCreated(roomId: RoomId) {
                         lifecycleScope.launch {
-                            attachRoom(
-                                roomIdOrAlias = roomId.toRoomIdOrAlias(),
-                                serverNames = emptyList(),
-                                clearBackstack = false,
-                            )
+                            openRoom(roomIdOrAlias = roomId.toRoomIdOrAlias())
                         }
                     }
                 }
@@ -589,7 +490,7 @@ class LoggedInFlowNode(
                     callback = object : RoomDirectoryEntryPoint.Callback {
                         override fun navigateToRoom(roomDescription: RoomDescription) {
                             lifecycleScope.launch {
-                                attachRoom(
+                                openRoom(
                                     roomIdOrAlias = roomDescription.roomId.toRoomIdOrAlias(),
                                     roomDescription = roomDescription,
                                     trigger = JoinedRoomAnalyticsEvent.Trigger.RoomDirectory,
@@ -623,42 +524,43 @@ class LoggedInFlowNode(
         }
     }
 
-    suspend fun attachRoom(
+
+    /**
+     * MatriX: a conversation opens in a window of its own (at [initialElement], in the thread [threadId] at
+     * [threadEventId], with [media] to send previewed), once the room list is there, that is once the FTUE is complete.
+     */
+    suspend fun openRoom(
         roomIdOrAlias: RoomIdOrAlias,
         serverNames: List<String> = emptyList(),
         trigger: JoinedRoomAnalyticsEvent.Trigger? = null,
         roomDescription: RoomDescription? = null,
         initialElement: RoomNavigationTarget = RoomNavigationTarget.Root(),
-        clearBackstack: Boolean = false,
-    ): RoomFlowNode {
-        waitForNavTargetAttached { navTarget ->
-            navTarget is NavTarget.Home
-        }
-        attachChild<RoomFlowNode> {
-            val roomNavTarget = NavTarget.Room(
+        threadId: ThreadId? = null,
+        threadEventId: EventId? = null,
+        media: List<Pair<Uri, String>> = emptyList(),
+    ) {
+        waitForHome()
+        conversationWindows.open(
+            ConversationTarget(
+                sessionId = matrixClient.sessionId,
                 roomIdOrAlias = roomIdOrAlias,
                 serverNames = serverNames,
-                roomDescription = roomDescription,
                 trigger = trigger,
+                roomDescription = roomDescription,
                 initialElement = initialElement,
+                threadId = threadId,
+                threadEventId = threadEventId,
+                media = media.map { it.first },
+                mediaTypes = media.map { it.second },
             )
-            backstack.accept(AttachRoomOperation(roomNavTarget, clearBackstack))
-        }
-
-        // If we don't do this check, we might be returning while a previous node with the same type is still displayed
-        // This means we may attach some new nodes to that one, which will be quickly replaced by the one instantiated above
-        return waitForChildAttached<RoomFlowNode, NavTarget> {
-            it is NavTarget.Room &&
-                it.roomIdOrAlias == roomIdOrAlias &&
-                it.initialElement == initialElement
-        }
+        )
     }
 
     /** MatriX: the room of two with [userId], if there is one, else their profile (to start one). */
     suspend fun attachDirectChat(userId: UserId) {
         val roomId = matrixClient.findDM(userId).getOrNull()
         if (roomId != null) {
-            attachRoom(roomId.toRoomIdOrAlias(), clearBackstack = true)
+            openRoom(roomId.toRoomIdOrAlias())
         } else {
             attachUser(userId)
         }
@@ -715,71 +617,3 @@ class LoggedInFlowNode(
     }
 }
 
-@Parcelize
-private class AttachRoomOperation(
-    val roomTarget: LoggedInFlowNode.NavTarget.Room,
-    val clearBackstack: Boolean,
-) : BackStackOperation<LoggedInFlowNode.NavTarget> {
-    /**
-     * Returns a list containing last [count] elements that match [predicate] while preserving other elements.
-     */
-    private fun <T> List<T>.keepingLast(count: Int, predicate: (T) -> Boolean): List<T> {
-        val matchingIndices = indices.filter { predicate(this[it]) }
-        val indicesToRemove = matchingIndices.dropLast(count).toSet()
-        return filterIndexed { index, _ -> index !in indicesToRemove }
-    }
-
-    override fun isApplicable(elements: NavElements<LoggedInFlowNode.NavTarget, BackStack.State>) = true
-
-    override fun invoke(elements: BackStackElements<LoggedInFlowNode.NavTarget>): BackStackElements<LoggedInFlowNode.NavTarget> {
-        return if (clearBackstack) {
-            // Makes sure the room list target is alone in the backstack and stashed
-            elements.mapNotNull { element ->
-                if (element.key.navTarget == LoggedInFlowNode.NavTarget.Home) {
-                    element.transitionTo(STASHED, this)
-                } else {
-                    null
-                }
-            } + BackStackElement(
-                key = NavKey(roomTarget),
-                fromState = CREATED,
-                targetState = ACTIVE,
-                operation = this
-            )
-        } else {
-            val existingRoomElement = elements.find {
-                val roomNavTarget = it.key.navTarget as? LoggedInFlowNode.NavTarget.Room
-                roomNavTarget?.roomIdOrAlias == roomTarget.roomIdOrAlias
-            }
-
-            // Make sure the backstack of rooms can't grow indefinitely when opening permalinks.
-            val roomElementCount = elements.count { it.key.navTarget is LoggedInFlowNode.NavTarget.Room }
-
-            Timber.d("Current room nodes: $roomElementCount/$MAX_ROOM_NODE_COUNT")
-            // Crate a new list keeping all the elements, but for Room ones just keep the last MAX_ROOM_NODE_COUNT
-            val currentElements = elements.keepingLast(MAX_ROOM_NODE_COUNT) { element ->
-                element.key.navTarget is LoggedInFlowNode.NavTarget.Room
-            }
-
-            // If the room already existed, remove it from the stack and add a new node at the end
-            if (existingRoomElement != null) {
-                currentElements.mapNotNull { element ->
-                    if (element == existingRoomElement) {
-                        null
-                    } else {
-                        element.transitionTo(STASHED, this)
-                    }
-                } + // Always create a new element, otherwise we wouldn't be navigating to the target event id or child node
-                    BackStackElement(
-                        key = NavKey(roomTarget),
-                        fromState = CREATED,
-                        targetState = ACTIVE,
-                        operation = this
-                    )
-            } else {
-                // Otherwise, just push the new node to the end of the backstack
-                Push<LoggedInFlowNode.NavTarget>(roomTarget).invoke(currentElements)
-            }
-        }
-    }
-}

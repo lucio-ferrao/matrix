@@ -112,15 +112,19 @@ class JoinedRoomLoadedFlowNode(
         lifecycle.subscribe(
             onCreate = {
                 Timber.v("OnCreate => ${inputs.room.roomId}")
-                appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId)
                 activeRoomsHolder.addRoom(inputs.room)
                 sendMessageWatcher?.start()
                 fetchRoomMembers()
                 trackVisitedRoom()
             },
+            // MatriX: the room on screen is the one of the window in front, each conversation having its own window
+            onStart = {
+                appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId)
+            },
             // MatriX: the room is no longer seen (back, another app): Keyarchy shows it as the most recent chat
             onStop = {
                 TypingProvider.setLeft(context, inputs.room.roomId.value, System.currentTimeMillis())
+                appNavigationStateService.onLeavingRoom(id)
             },
             onResume = {
                 analyticsService.finishLongRunningTransaction(LoadJoinedRoomFlow)
@@ -137,7 +141,6 @@ class JoinedRoomLoadedFlowNode(
                     activeRoomsHolder.removeRoom(inputs.room.sessionId, inputs.room.roomId)
                     inputs.room.destroy()
                 }
-                appNavigationStateService.onLeavingRoom(id)
             }
         )
     }

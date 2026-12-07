@@ -40,7 +40,6 @@ import io.element.android.annotations.ContributesNode
 import io.element.android.appnav.intent.IntentResolver
 import io.element.android.appnav.intent.PermalinkSessionResolver
 import io.element.android.appnav.intent.ResolvedIntent
-import io.element.android.appnav.room.RoomFlowNode
 import io.element.android.appnav.room.RoomNavigationTarget
 import io.element.android.appnav.root.RootNavStateFlowFactory
 import io.element.android.appnav.root.RootPresenter
@@ -70,10 +69,8 @@ import io.element.android.libraries.di.annotations.AppCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.accountprovider.AccountProvider
-import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
 import io.element.android.libraries.matrix.api.core.SessionId
-import io.element.android.libraries.matrix.api.core.ThreadId
 import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.core.toRoomIdOrAlias
 import io.element.android.libraries.matrix.api.permalink.PermalinkData
@@ -534,7 +531,7 @@ class RootFlowNode(
                             // and navigate to the room if the data was shared to a single one.
                             val loggedInFlowNode = attachSession(sessionId)
                             roomIds.singleOrNull()?.let { roomId ->
-                                loggedInFlowNode.attachRoom(roomId.toRoomIdOrAlias(), clearBackstack = false)
+                                loggedInFlowNode.openRoom(roomId.toRoomIdOrAlias())
                             }
                         }
                     }
@@ -544,8 +541,7 @@ class RootFlowNode(
                         backstack.pop()
                         lifecycleScope.launch {
                             attachSession(sessionId)
-                                .attachRoom(roomId.toRoomIdOrAlias(), clearBackstack = false)
-                                .attachMediaPreview(media.map { it.uri to it.mimeType })
+                                .openRoom(roomId.toRoomIdOrAlias(), media = media.map { it.uri to it.mimeType })
                         }
                     }
 
@@ -749,23 +745,18 @@ class RootFlowNode(
                 } else {
                     permalinkData.eventId
                 }
-                attachRoom(
+                openRoom(
                     roomIdOrAlias = permalinkData.roomIdOrAlias,
                     trigger = JoinedRoom.Trigger.MobilePermalink,
                     serverNames = permalinkData.viaParameters,
                     initialElement = RoomNavigationTarget.Root(eventId = focusedEventId),
-                    clearBackstack = true
-                ).maybeAttachThread(permalinkData.threadId, permalinkData.eventId)
+                    threadId = permalinkData.threadId,
+                    threadEventId = permalinkData.eventId,
+                )
             }
             is PermalinkData.UserLink -> {
                 if (permalinkData.openChat) attachDirectChat(permalinkData.userId) else attachUser(permalinkData.userId)
             }
-        }
-    }
-
-    private suspend fun RoomFlowNode.maybeAttachThread(threadId: ThreadId?, focusedEventId: EventId?) {
-        if (threadId != null) {
-            attachThread(threadId, focusedEventId)
         }
     }
 
@@ -775,11 +766,12 @@ class RootFlowNode(
         when (deeplinkData) {
             is DeeplinkData.Root -> Unit // The room list will always be shown, observing FtueState
             is DeeplinkData.Room -> {
-                loggedInFlowNode.attachRoom(
+                loggedInFlowNode.openRoom(
                     roomIdOrAlias = deeplinkData.roomId.toRoomIdOrAlias(),
                     initialElement = RoomNavigationTarget.Root(eventId = deeplinkData.threadId?.asEventId() ?: deeplinkData.eventId),
-                    clearBackstack = true,
-                ).maybeAttachThread(deeplinkData.threadId, deeplinkData.eventId)
+                    threadId = deeplinkData.threadId,
+                    threadEventId = deeplinkData.eventId,
+                )
             }
         }
     }
