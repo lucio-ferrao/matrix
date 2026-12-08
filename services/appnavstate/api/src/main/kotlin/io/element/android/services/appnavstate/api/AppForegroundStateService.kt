@@ -40,6 +40,11 @@ interface AppForegroundStateService {
     val isSharingLiveLocation: StateFlow<Boolean>
 
     /**
+     * MatriX: whether conversations are shown elsewhere (the display of Viewarchy, on a tablet), kept up to date.
+     */
+    val isShowingOnDisplay: StateFlow<Boolean>
+
+    /**
      * Start observing the foreground state; to be called once when the app process starts.
      */
     fun startObservingForeground()
@@ -71,4 +76,12 @@ interface AppForegroundStateService {
      * @param isSharingLiveLocation true while at least one live location share is active on this device.
      */
     fun updateIsSharingLiveLocation(isSharingLiveLocation: Boolean)
+
+    /**
+     * MatriX: update whether conversations are shown elsewhere.
+     *
+     * @param isShowingOnDisplay true while the display of Viewarchy shows a conversation, which keeps the session syncing
+     * even in the background.
+     */
+    fun updateIsShowingOnDisplay(isShowingOnDisplay: Boolean)
 }

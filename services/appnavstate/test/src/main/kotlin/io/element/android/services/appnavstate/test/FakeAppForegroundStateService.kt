@@ -17,6 +17,7 @@ class FakeAppForegroundStateService(
     initialIsSyncingNotificationEventValue: Boolean = false,
     initialHasRingingCall: Boolean = false,
     initialIsSharingLiveLocation: Boolean = false,
+    initialIsShowingOnDisplay: Boolean = false,
 ) : AppForegroundStateService {
     override val isInForeground = MutableStateFlow(initialForegroundValue)
     override val isInCall = MutableStateFlow(initialIsInCallValue)
@@ -24,6 +25,8 @@ class FakeAppForegroundStateService(
     override val hasRingingCall = MutableStateFlow(initialHasRingingCall)
 
     override val isSharingLiveLocation = MutableStateFlow<Boolean>(initialIsSharingLiveLocation)
+
+    override val isShowingOnDisplay = MutableStateFlow(initialIsShowingOnDisplay)
 
     override fun startObservingForeground() {
         // No-op
@@ -47,5 +50,9 @@ class FakeAppForegroundStateService(
 
     override fun updateIsSharingLiveLocation(isSharingLiveLocation: Boolean) {
         this.isSharingLiveLocation.value = isSharingLiveLocation
+    }
+
+    override fun updateIsShowingOnDisplay(isShowingOnDisplay: Boolean) {
+        this.isShowingOnDisplay.value = isShowingOnDisplay
     }
 }

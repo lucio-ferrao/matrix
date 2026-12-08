@@ -22,6 +22,8 @@ class DefaultAppForegroundStateService : AppForegroundStateService {
 
     override val isSharingLiveLocation = MutableStateFlow<Boolean>(false)
 
+    override val isShowingOnDisplay = MutableStateFlow(false)
+
     private val appLifecycle: Lifecycle by lazy { ProcessLifecycleOwner.get().lifecycle }
 
     override fun startObservingForeground() {
@@ -42,6 +44,10 @@ class DefaultAppForegroundStateService : AppForegroundStateService {
 
     override fun updateIsSharingLiveLocation(isSharingLiveLocation: Boolean) {
         this.isSharingLiveLocation.value = isSharingLiveLocation
+    }
+
+    override fun updateIsShowingOnDisplay(isShowingOnDisplay: Boolean) {
+        this.isShowingOnDisplay.value = isShowingOnDisplay
     }
 
     private val lifecycleObserver = LifecycleEventObserver { _, _ -> isInForeground.value = getCurrentState() }

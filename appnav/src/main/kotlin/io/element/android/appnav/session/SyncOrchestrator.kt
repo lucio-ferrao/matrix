@@ -118,6 +118,8 @@ class SyncOrchestrator(
             appForegroundStateService.isSyncingNotificationEvent,
             appForegroundStateService.hasRingingCall,
             appForegroundStateService.isSharingLiveLocation,
+            // MatriX: conversations shown on the display of Viewarchy are kept up to date
+            appForegroundStateService.isShowingOnDisplay,
         )
         val isAppActiveFlow = combine(isAppActiveFlows) { actives -> actives.any { it } }
         combine(

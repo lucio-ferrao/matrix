@@ -28,6 +28,7 @@ import dev.zacsweers.metro.AssistedInject
 import io.element.android.annotations.ContributesNode
 import io.element.android.appnav.di.RoomGraphFactory
 import io.element.android.appnav.di.TimelineBindings
+import io.element.android.appnav.display.DisplayWindowsProvider
 import io.element.android.appnav.loggedin.TypingProvider
 import io.element.android.appnav.room.RoomNavigationTarget
 import io.element.android.features.forward.api.ForwardEntryPoint
@@ -120,6 +121,8 @@ class JoinedRoomLoadedFlowNode(
             // MatriX: the room on screen is the one of the window in front, each conversation having its own window
             onStart = {
                 appNavigationStateService.onNavigateToRoom(id, inputs.room.roomId)
+                // the display of Viewarchy leaves out the conversation on the phone's screen
+                DisplayWindowsProvider.notifyChanged(context)
             },
             // MatriX: the room is no longer seen (back, another app): Keyarchy shows it as the most recent chat
             onStop = {

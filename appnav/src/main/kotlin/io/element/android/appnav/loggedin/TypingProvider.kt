@@ -14,6 +14,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Binder
+import io.element.android.appnav.display.DisplayWindowsProvider
 
 /**
  * MatriX: the rooms someone (not me) types in, for the Keyarchy launcher, live (it observes [uri]): one row per room,
@@ -85,10 +86,14 @@ class TypingProvider : ContentProvider() {
             if (changed) context.contentResolver.notifyChange(directUri(context), null)
         }
 
-        /** I left [roomId] at [time]; tells the observers. */
+        /** I left [roomId] at [time]; tells the observers, the display of Viewarchy's too. */
         fun setLeft(context: Context, roomId: String, time: Long) {
             synchronized(typing) { left[roomId] = time }
             context.contentResolver.notifyChange(uri(context), null)
+            DisplayWindowsProvider.notifyChanged(context)
         }
+
+        /** When I last left each room, by room id. */
+        fun left(): Map<String, Long> = synchronized(typing) { left.toMap() }
     }
 }
