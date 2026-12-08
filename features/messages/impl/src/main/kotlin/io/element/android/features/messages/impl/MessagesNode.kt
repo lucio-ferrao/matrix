@@ -10,17 +10,21 @@ package io.element.android.features.messages.impl
 
 import android.app.Activity
 import android.content.Context
-import androidx.activity.compose.BackHandler
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bumble.appyx.core.lifecycle.subscribe
 import com.bumble.appyx.core.modality.BuildContext
 import com.bumble.appyx.core.node.Node
@@ -112,6 +116,15 @@ class MessagesNode(
 
     private val inputs = inputs<Inputs>()
     private val callback: Callback = callback()
+
+    // MatriX: going up from the conversation ends in a back press, which must pass this handler by. Back here, already
+    // exiting, it would be dropped; in the main window the room list took it first, but the window of a conversation
+    // has nothing behind but itself to close
+    private val backHandler = object : OnBackPressedCallback(true) {
+        var onBack: () -> Unit = {}
+
+        override fun handleOnBackPressed() = onBack()
+    }
 
     private val timelinePresenter = timelinePresenterFactory.create(timelineController = timelineController, this)
     private val presenter = presenterFactory.create(
@@ -265,7 +278,14 @@ class MessagesNode(
         context.toast(R.string.screen_room_permalink_same_room_android)
     }
 
-    override fun close() = navigateUp()
+    override fun close() {
+        backHandler.isEnabled = false
+        try {
+            navigateUp()
+        } finally {
+            backHandler.isEnabled = true
+        }
+    }
 
     @Composable
     override fun View(modifier: Modifier) {
@@ -278,8 +298,14 @@ class MessagesNode(
         ) {
             val state = presenter.present()
 
-            BackHandler {
-                state.eventSink(MessagesEvent.MarkAsFullyReadAndExit)
+            SideEffect {
+                backHandler.onBack = { state.eventSink(MessagesEvent.MarkAsFullyReadAndExit) }
+            }
+            val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, backDispatcher) {
+                backDispatcher?.addCallback(lifecycleOwner, backHandler)
+                onDispose { backHandler.remove() }
             }
 
             OnLifecycleEvent { _, event ->
